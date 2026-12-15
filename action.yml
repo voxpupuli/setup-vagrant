@@ -22,16 +22,36 @@ runs:
       shell: bash
       run: |
         . /etc/os-release
-        if [ "${VERSION_ID}" != "22.04" ]; then
+        vagrant_packages=(vagrant vagrant-libvirt)
+        if [ "${VERSION_ID}" = "26.04" ]; then
+          curl -fsSL https://apt.releases.hashicorp.com/gpg \
+            | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com ${VERSION_CODENAME} main" \
+            | sudo tee /etc/apt/sources.list.d/hashicorp.list
+          vagrant_packages=(vagrant=2.4.9-1 libvirt-dev build-essential pkg-config libxml2-dev libxslt1-dev zlib1g-dev)
+        elif [ "${VERSION_ID}" != "22.04" ]; then
           sudo add-apt-repository --yes ppa:evgeni/vagrant
         fi
         echo "man-db man-db/auto-update boolean false" | sudo debconf-set-selections
         sudo dpkg-reconfigure man-db
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends vagrant vagrant-libvirt libvirt-daemon-system libvirt-daemon qemu-system-x86 qemu-utils dnsmasq
+        sudo apt-get install -y --no-install-recommends "${vagrant_packages[@]}" libvirt-daemon-system libvirt-daemon qemu-system-x86 qemu-utils dnsmasq
+        # HashiCorp packages bundle Ruby, so install the plugin into that
+        # environment rather than using the distribution's vagrant-libvirt package.
+        if [ -d /opt/vagrant/embedded ]; then
+          vagrant plugin install vagrant-libvirt
+        fi
         sudo chmod 666 /var/run/libvirt/libvirt-sock
     - name: 'Patch Vagrant not to use ed25519 keys'
       if: ${{ inputs.fips_workaround }}
       shell: bash
       run: |
-        sudo sed -i '/PREFER_KEY_TYPES/ s/"ssh-ed25519".freeze => :ed25519, //' /usr/lib/x86_64-linux-gnu/rubygems-integration/*/gems/vagrant-*/lib/vagrant/util/keypair.rb
+        # HashiCorp's bundled Vagrant has a different path and key-selection
+        # implementation from the distribution package; select by package layout.
+        if [ -d /opt/vagrant/embedded ]; then
+          keypair=$(find /opt/vagrant/embedded -path '*/vagrant/util/keypair.rb' -print -quit)
+          test -n "${keypair}"
+          sudo sed -i '/Ed25519::KEY_TYPE => :ed25519,/d' "${keypair}"
+        else
+          sudo sed -i '/PREFER_KEY_TYPES/ s/"ssh-ed25519".freeze => :ed25519, //' /usr/lib/x86_64-linux-gnu/rubygems-integration/*/gems/vagrant-*/lib/vagrant/util/keypair.rb
+        fi
