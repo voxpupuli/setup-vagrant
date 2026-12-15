@@ -1,0 +1,64 @@
+---
+name: Test composite action
+
+on:
+  pull_request: {}
+  push:
+    branches:
+      - v0
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: ${{ matrix.os }} / ${{ matrix.scenario.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+        scenario:
+          - {name: defaults, dns: '', fips: ''}
+          - {name: explicit-false, dns: false, fips: false}
+          - {name: dns, dns: true, fips: ''}
+          - {name: fips, dns: '', fips: true}
+          - {name: both, dns: true, fips: true}
+        include:
+          - os: ubuntu-22.04
+            scenario: {name: defaults, dns: '', fips: ''}
+          - os: ubuntu-22.04
+            scenario: {name: dns, dns: true, fips: ''}
+          - os: ubuntu-22.04-arm
+            scenario: {name: defaults, dns: '', fips: ''}
+          - os: ubuntu-22.04-arm
+            scenario: {name: dns, dns: true, fips: ''}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./
+        with:
+          configure_dns: ${{ matrix.scenario.dns }}
+          fips_workaround: ${{ matrix.scenario.fips }}
+
+      - name: Verify Vagrant and libvirt
+        shell: bash
+        run: |
+          set -euo pipefail
+          vagrant --version
+          vagrant plugin list | grep -F 'vagrant-libvirt'
+          virsh -c qemu:///system list --all
+
+  tests:
+    if: always()
+    needs:
+      - integration
+    runs-on: ubuntu-26.04
+    name: Test suite
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
