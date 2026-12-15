@@ -19,6 +19,7 @@ jobs:
       matrix:
         os:
           - ubuntu-24.04
+          - ubuntu-26.04
         scenario:
           - {name: defaults, dns: '', fips: ''}
           - {name: explicit-false, dns: false, fips: false}
